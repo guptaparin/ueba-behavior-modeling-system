@@ -13,7 +13,7 @@
 - Done: M1 setup, M2 synthetic data + SQLite, M3 ML core. **Stopped here at the user's request; M4-M8 need their go-ahead.**
 - Plan (approved): `C:\Users\parin\.claude\plans\build-a-full-stack-user-bubbly-moth-of-717748c1-49e9-447e-a009-c544ea5d6499.md`
 - Next: M4 API, M5 CSV upload, M6 UI shell + Live Alerts, M7 other views, M8 demo polish.
-- Open question for the user: should baselines learn new devices? (see Gotchas)
+- M3 follow-up done: baselines learn new devices. Stopped again for the user to check the numbers.
 
 # Commands
 - Train + metrics: `backend\.venv\Scripts\python backend\train.py` (~3s, writes `backend\data\`)
@@ -22,7 +22,7 @@
 - Run both: `.\start.ps1`
 
 # Decisions that shape the code
-- Score = 70 x (0.5 P(Med) + P(High)) + 30 x isolation percentile. Thresholds are tuned on validation days (currently 50/80).
+- Score = 70 x (0.5 P(Med) + P(High)) + 30 x isolation percentile. Thresholds are tuned on validation days (currently 50/79).
 - "Unseen Pattern" badge at isolation percentile >= 0.90; never changes score or severity; counts as an anomaly in the UI.
 - RF 120 trees (max 150), depth 10, `n_jobs=1` after fit. SHAP explains one event at a time (~23ms score + explain).
 - Days 0-29 baselines, 30-59 train, 60-74 validation, 75+ test.
@@ -30,7 +30,8 @@
 
 # Gotchas
 - Injected attacks must take over a routine session slot, otherwise session length / login gap leak the label (test guards this).
-- Frozen baselines mean a replaced laptop reads as "new device" forever. Test-period badge rate is 24% (10% on train), false alerts 56/1000. Counting a device as known after 5 uses estimated 11% and 32/1000.
+- Baselines are frozen except devices: `DeviceMemory` treats a device as known after 5 sessions scored Low. It uses model verdicts, never labels, so `train` fits twice (first pass supplies verdicts). **M4 must call `bundle.devices.observe(session, suspicious=level != 'Low')` for each live event, in time order** (not for simulator previews), and persist that state.
+- Test-day results: High 68/69 Critical, false alerts 35/1000, badge 12% of normal, 23ms score+explain.
 - `joblib.load` can execute code: only load models this app wrote.
 - Frontend is Next 16 with `cacheComponents` on: read `frontend/node_modules/next/dist/docs/` before writing UI code.
 - The reference image is `ui-reference.png.png` (double extension).

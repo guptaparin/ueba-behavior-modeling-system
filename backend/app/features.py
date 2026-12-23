@@ -8,7 +8,8 @@ from math import log1p
 
 import numpy as np
 
-from app.baselines import (Baselines, UserBaseline, duration_hours, hour_gap, ip_prefix, login_hour)
+from app.baselines import (Baselines, DeviceMemory, UserBaseline, duration_hours, hour_gap, ip_prefix,
+                           login_hour)
 from app.cities import distance_km
 from app.records import Session
 
@@ -32,8 +33,11 @@ FEATURE_NAMES = (
 _LOGGED = {"distance_km", "travel_speed_kmh", "duration_dev", "files_dev", "data_dev"}
 
 
-def raw_values(session: Session, baseline: UserBaseline, previous: Session | None) -> dict[str, float]:
+def raw_values(session: Session, baseline: UserBaseline, previous: Session | None,
+               devices: DeviceMemory | None = None) -> dict[str, float]:
     """Feature values in human units, used by both the models and the explanations."""
+    known_device = session.device in baseline.devices or (
+        devices is not None and devices.knows(session.user_id, session.device, session.login_time))
     gaps = np.sort(hour_gap(baseline.login_hours, login_hour(session)))
     weekend = session.login_time.weekday() >= 5
 
@@ -52,7 +56,7 @@ def raw_values(session: Session, baseline: UserBaseline, previous: Session | Non
         "weekend_dev": 1 - baseline.weekend_rate if weekend else 0.0,
         "duration_dev": baseline.duration.z(duration_hours(session)),
         "failed_attempts": float(session.failed_attempts),
-        "new_device": float(session.device not in baseline.devices),
+        "new_device": float(not known_device),
         "new_ip_range": float(ip_prefix(session.ip_address) not in baseline.ip_prefixes),
         "new_location": float(session.location not in baseline.locations),
         "distance_km": distance,
@@ -64,8 +68,9 @@ def raw_values(session: Session, baseline: UserBaseline, previous: Session | Non
     }
 
 
-def extract(session: Session, baseline: UserBaseline, previous: Session | None) -> np.ndarray:
-    raw = raw_values(session, baseline, previous)
+def extract(session: Session, baseline: UserBaseline, previous: Session | None,
+            devices: DeviceMemory | None = None) -> np.ndarray:
+    raw = raw_values(session, baseline, previous, devices)
     return np.array([
         np.sign(raw[n]) * log1p(abs(raw[n])) if n in _LOGGED else raw[n] for n in FEATURE_NAMES
     ], dtype=float)
@@ -81,8 +86,9 @@ def previous_sessions(sessions: list[Session]) -> list[Session | None]:
     return result
 
 
-def feature_rows(sessions: list[Session], baselines: Baselines) -> np.ndarray:
+def feature_rows(sessions: list[Session], baselines: Baselines,
+                 devices: DeviceMemory | None = None) -> np.ndarray:
     return np.vstack([
-        extract(s, baselines.for_user(s.user_id), p)
+        extract(s, baselines.for_user(s.user_id), p, devices)
         for s, p in zip(sessions, previous_sessions(sessions))
     ])

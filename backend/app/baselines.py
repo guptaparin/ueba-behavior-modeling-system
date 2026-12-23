@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import dataclass, replace
+from datetime import datetime
 
 import numpy as np
 
@@ -9,6 +10,32 @@ from app.generator import BASELINE_DAYS
 from app.records import Dataset, Session
 
 MIN_SESSIONS = 10
+TRUST_AFTER = 5
+
+
+class DeviceMemory:
+    """Devices a user has picked up since the baseline period.
+
+    A device becomes known after TRUST_AFTER sessions that the models did not
+    flag. It depends on verdicts, never on true labels.
+    """
+
+    def __init__(self):
+        self._clean_uses: dict[tuple[str, str], int] = {}
+        self._known_since: dict[tuple[str, str], datetime] = {}
+
+    def observe(self, session: Session, suspicious: bool) -> None:
+        """Record one session. Call in time order."""
+        if suspicious:
+            return
+        key = (session.user_id, session.device)
+        self._clean_uses[key] = self._clean_uses.get(key, 0) + 1
+        if self._clean_uses[key] == TRUST_AFTER:
+            self._known_since[key] = session.login_time
+
+    def knows(self, user_id: str, device: str, at: datetime) -> bool:
+        since = self._known_since.get((user_id, device))
+        return since is not None and since < at
 
 
 def login_hour(session: Session) -> float:

@@ -123,3 +123,13 @@ def test_metrics_are_reported_on_held_out_data(bundle, dataset):
     assert m["false_alerts_per_1000"] >= 0 and 0 <= m["unseen_badge_rate_normal"] <= 1
     assert set(m["leave_one_attack_out"]) == set(ATTACKS)
     assert set(m["feature_importance"]) == set(FEATURE_NAMES)
+
+
+def test_the_model_learns_devices_and_live_scoring_uses_them(bundle, dataset):
+    previous = previous_sessions(dataset.sessions)
+    learned = [(s, p) for s, p in zip(dataset.sessions, previous)
+               if s.device not in bundle.baselines.for_user(s.user_id).devices
+               and bundle.devices.knows(s.user_id, s.device, s.login_time)]
+    assert learned, "the test data has a replaced laptop"
+    for s, p in learned[:5]:
+        assert bundle.score(s, p).features[FEATURE_NAMES.index("new_device")] == 0

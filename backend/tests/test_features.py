@@ -1,11 +1,11 @@
-from dataclasses import replace
+﻿from dataclasses import replace
 from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
 from sklearn.metrics import roc_auc_score
 
-from app.baselines import baselines_for, fit_baselines
+from app.baselines import DeviceMemory, baselines_for, fit_baselines
 from app.features import FEATURE_NAMES, extract, feature_rows, previous_sessions
 from app.generator import BASELINE_DAYS, START_DATE, generate_dataset
 from app.records import Session
@@ -116,3 +116,34 @@ def test_how_sessions_were_generated_does_not_give_away_the_label(feature):
 def test_previous_session_is_the_same_users_last_one():
     a1, b1, a2 = make("a"), make("b"), replace(make("a"), login_time=datetime(2026, 10, 2, 9))
     assert previous_sessions([a1, b1, a2]) == [None, None, a1]
+
+
+def use(memory, day, suspicious=False, device="NEW-1", user="u1"):
+    memory.observe(make(user, datetime(2026, 10, day, 9), device=device), suspicious)
+
+
+def test_a_device_becomes_known_after_five_clean_uses():
+    base = fit_baselines(history("u1", 9)).for_user("u1")
+    memory = DeviceMemory()
+    for day in range(1, 5):
+        use(memory, day)
+    sixth = make(when=datetime(2026, 10, 9, 9), device="NEW-1")
+    assert dict(zip(FEATURE_NAMES, extract(sixth, base, None, memory)))["new_device"] == 1
+    use(memory, 5)
+    assert dict(zip(FEATURE_NAMES, extract(sixth, base, None, memory)))["new_device"] == 0
+
+
+def test_suspicious_uses_never_make_a_device_known():
+    memory = DeviceMemory()
+    for day in range(1, 20):
+        use(memory, day, suspicious=True)
+    assert not memory.knows("u1", "NEW-1", datetime(2026, 11, 1))
+
+
+def test_a_learned_device_is_not_known_before_it_was_learned_or_to_other_users():
+    memory = DeviceMemory()
+    for day in range(1, 6):
+        use(memory, day)
+    assert memory.knows("u1", "NEW-1", datetime(2026, 10, 6))
+    assert not memory.knows("u1", "NEW-1", datetime(2026, 10, 5, 9))
+    assert not memory.knows("u2", "NEW-1", datetime(2026, 10, 6))

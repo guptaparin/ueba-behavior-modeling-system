@@ -10,7 +10,7 @@ import shap
 from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.metrics import average_precision_score, confusion_matrix, f1_score, precision_recall_fscore_support
 
-from app.baselines import Baselines, baselines_for
+from app.baselines import Baselines, DeviceMemory, baselines_for
 from app.explain import Contribution, Explanation, reason_for
 from app.features import FEATURE_NAMES, extract, feature_rows, raw_values
 from app.records import RISK_LABELS, Dataset, Session
@@ -65,6 +65,7 @@ class ModelBundle:
     iso: IsolationForest
     iso_sorted: np.ndarray
     background: np.ndarray
+    devices: DeviceMemory
     thresholds: tuple[int, int] = (35, 70)
     metrics: dict = field(default_factory=dict)
 
@@ -78,7 +79,7 @@ class ModelBundle:
         return {k: v for k, v in self.__dict__.items() if k != "explainer"}
 
     def score(self, session: Session, previous: Session | None) -> Scored:
-        x = extract(session, self.baselines.for_user(session.user_id), previous)
+        x = extract(session, self.baselines.for_user(session.user_id), previous, self.devices)
         rf_risk, percentile = _components(self.forest, self.iso, self.iso_sorted, x.reshape(1, -1))
         raw = float(RF_WEIGHT * rf_risk[0] + ISO_WEIGHT * percentile[0])
         score = int(round(raw))
@@ -91,7 +92,7 @@ class ModelBundle:
         weights = _severity_weights(self.forest)
         shap_values = self.explainer.shap_values(result.features.reshape(1, -1))
         points = RF_WEIGHT * (shap_values[0] @ weights)
-        raw = raw_values(session, baseline, previous)
+        raw = raw_values(session, baseline, previous, self.devices)
         contributions = [
             Contribution(name, float(p), raw[name], reason_for(name, raw[name], session, baseline))
             for name, p in zip(FEATURE_NAMES, points)
@@ -162,28 +163,46 @@ def _evaluate(forest, iso, iso_sorted, thresholds, X, labels, scenarios, days, s
     }
 
 
-def train(dataset: Dataset, seed: int = 42) -> ModelBundle:
-    baselines = baselines_for(dataset)
-    X = feature_rows(dataset.sessions, baselines)
-    labels = np.array([s.risk_label for s in dataset.sessions])
-    scenarios = np.array([s.scenario for s in dataset.sessions])
-    days = np.array([(s.login_time.date() - dataset.start_date).days for s in dataset.sessions])
-
-    training = np.isin(days, TRAIN)
-    validation = np.isin(days, VALIDATION)
-
+def _fit(X, labels, days, seed: int):
+    training, validation = np.isin(days, TRAIN), np.isin(days, VALIDATION)
     normal = X[training & (labels == "Low")]
     iso = IsolationForest(n_estimators=100, random_state=seed).fit(normal)
     iso_sorted = np.sort(_anomaly(iso, normal))
     forest = _fit_forest(X[training], labels[training], seed)
-
     rf_risk, percentile = _components(forest, iso, iso_sorted, X[validation])
     thresholds = _tune_thresholds(np.round(RF_WEIGHT * rf_risk + ISO_WEIGHT * percentile), labels[validation])
+    return forest, iso, iso_sorted, thresholds
 
+
+def _learn_devices(sessions: list[Session], X, fitted) -> DeviceMemory:
+    """Replay history, counting only sessions a first-pass model did not flag."""
+    forest, iso, iso_sorted, thresholds = fitted
+    rf_risk, percentile = _components(forest, iso, iso_sorted, X)
+    scores = np.round(RF_WEIGHT * rf_risk + ISO_WEIGHT * percentile)
+    devices = DeviceMemory()
+    for session, score in zip(sessions, scores):
+        devices.observe(session, suspicious=level_for(score, thresholds) != "Low")
+    return devices
+
+
+def train(dataset: Dataset, seed: int = 42) -> ModelBundle:
+    baselines = baselines_for(dataset)
+    labels = np.array([s.risk_label for s in dataset.sessions])
+    scenarios = np.array([s.scenario for s in dataset.sessions])
+    days = np.array([(s.login_time.date() - dataset.start_date).days for s in dataset.sessions])
+
+    # Which devices count as known depends on a verdict, so fit once without
+    # learning, replay history with that verdict, then fit the served models.
+    frozen = feature_rows(dataset.sessions, baselines)
+    devices = _learn_devices(dataset.sessions, frozen, _fit(frozen, labels, days, seed))
+    X = feature_rows(dataset.sessions, baselines, devices)
+    forest, iso, iso_sorted, thresholds = _fit(X, labels, days, seed)
+
+    training = np.isin(days, TRAIN)
     rng = np.random.default_rng(seed)
     background = X[rng.choice(np.flatnonzero(training), size=min(100, int(training.sum())), replace=False)]
     metrics = _evaluate(forest, iso, iso_sorted, thresholds, X, labels, scenarios, days, seed)
-    return ModelBundle(baselines, forest, iso, iso_sorted, background, thresholds, metrics)
+    return ModelBundle(baselines, forest, iso, iso_sorted, background, devices, thresholds, metrics)
 
 
 def save(bundle: ModelBundle, path: str | Path) -> None:
