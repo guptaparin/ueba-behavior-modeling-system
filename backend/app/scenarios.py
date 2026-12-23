@@ -71,7 +71,15 @@ def _far_city(usual: Usual) -> str:
     return max(CITIES, key=lambda c: distance_km(usual.latitude, usual.longitude, *CITIES[c]))
 
 
-def preset_params(preset: str, usual: Usual) -> dict:
+def _travel_target(usual: Usual, previous: Session | None) -> str:
+    """The city farthest from the last login, so a repeated attack still travels."""
+    if previous is None or previous.latitude is None:
+        return _far_city(usual)
+    return max((c for c in CITIES if c != usual.location),
+               key=lambda c: distance_km(previous.latitude, previous.longitude, *CITIES[c]))
+
+
+def preset_params(preset: str, usual: Usual, previous: Session | None = None) -> dict:
     params = {
         "hour": usual.hour,
         "duration_hours": usual.duration_hours,
@@ -95,7 +103,7 @@ def preset_params(preset: str, usual: Usual) -> dict:
 
     changes = {
         "typical": {},
-        "impossible_travel": {"location": _far_city(usual), "travel_gap_hours": 1.0, "ip": "new", **volume(2, 2, 0)},
+        "impossible_travel": {"location": _travel_target(usual, previous), "travel_gap_hours": 1.0, "ip": "new", **volume(2, 2, 0)},
         "brute_force": {"failed_attempts": 18, "ip": "new", "device": "new", "location": _far_city(usual)},
         "data_exfiltration": volume(15, 25, 15),
         "off_hours_insider": {"hour": (usual.hour + 15) % 24, **volume(4, 5, 10)},

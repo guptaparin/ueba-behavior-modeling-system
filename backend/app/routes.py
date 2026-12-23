@@ -21,6 +21,15 @@ def guard(request: Request) -> None:
         raise HTTPException(403, "Requests from this origin are not allowed")
 
 
+def guard_stream(request: Request) -> None:
+    """Listening makes the server write live events, so this GET is guarded too."""
+    origin = request.headers.get("origin")
+    # The UI itself is "cross-site" (localhost calling 127.0.0.1) but always sends its Origin.
+    foreign = origin != UI_ORIGIN if origin else request.headers.get("sec-fetch-site") == "cross-site"
+    if foreign:
+        raise HTTPException(403, "Requests from this origin are not allowed")
+
+
 def any_engine(request: Request) -> Engine:
     return request.app.state.engine
 
@@ -77,7 +86,7 @@ def triage(event_id: int, body: Triage, engine: Engine = Depends(ready)) -> dict
     return engine.set_triage(event_id, body.action)
 
 
-@router.get("/users/{user_id}/baseline")
+@router.get("/users/{user_id:path}/baseline")
 def baseline(user_id: str, engine: Engine = Depends(ready)) -> dict:
     return engine.baseline(user_id)
 
@@ -98,7 +107,7 @@ def run_simulator(body: SimulatorRun, engine: Engine = Depends(ready)) -> dict:
 
 @router.get("/metrics")
 def metrics(engine: Engine = Depends(ready)) -> dict:
-    return engine.bundle.metrics
+    return engine.metrics()
 
 
 @router.get("/datasets")
@@ -125,7 +134,7 @@ def activate(dataset_id: int, engine: Engine = Depends(any_engine)) -> list[dict
     return engine.datasets()
 
 
-@router.get("/stream")
+@router.get("/stream", dependencies=[Depends(guard_stream)])
 def stream(request: Request, engine: Engine = Depends(ready)) -> StreamingResponse:
     return StreamingResponse(request.app.state.hub.stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

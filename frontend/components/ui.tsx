@@ -79,6 +79,25 @@ export function Note({ title, children }: { title: string; children?: ReactNode 
   );
 }
 
+export function ErrorNote({
+  title,
+  onRetry,
+  children,
+}: {
+  title: string;
+  onRetry: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <Note title={title}>
+      <p>{children}</p>
+      <button type="button" onClick={onRetry} className="mt-3 rounded-lg bg-accent px-3 py-1.5 font-medium text-white">
+        Try again
+      </button>
+    </Note>
+  );
+}
+
 export function SectionTitle({ children }: { children: ReactNode }) {
   return <h2 className="mb-3 text-sm font-semibold">{children}</h2>;
 }

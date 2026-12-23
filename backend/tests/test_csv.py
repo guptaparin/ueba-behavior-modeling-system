@@ -191,3 +191,7 @@ def test_other_websites_cannot_upload(client, sample):
     response = client.post("/api/datasets", files={"file": ("a.csv", to_csv(sample.sessions), "text/csv")},
                            headers={"Origin": "http://evil.example"})
     assert response.status_code == 403
+
+
+def test_a_file_holding_only_a_byte_order_mark_is_empty(client):
+    assert rejected(client, b"\xef\xbb\xbf") == "The file is empty"

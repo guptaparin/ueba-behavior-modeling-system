@@ -1,13 +1,14 @@
 import { SectionTitle } from "@/components/ui";
-import { SEVERITY, TEXT } from "@/lib/format";
+import { bandsText, SEVERITY, TEXT } from "@/lib/format";
 import type { Explained } from "@/lib/types";
 
 const SHOWN = 6;
 
 export function Score({ result }: { result: Explained }) {
+  const scale = `${bandsText(result.thresholds)}. Cut-offs tuned on validation data.`;
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-      <p className={`text-6xl font-semibold tabular-nums ${TEXT[result.level]}`}>
+      <p title={scale} className={`text-6xl font-semibold tabular-nums ${TEXT[result.level]}`}>
         {result.score}
         <span className="text-base font-normal text-muted"> / 100</span>
       </p>
@@ -16,6 +17,9 @@ export function Score({ result }: { result: Explained }) {
         <p>
           Random Forest {(70 * result.rf_risk).toFixed(1)} of 70 · Isolation Forest{" "}
           {(30 * result.iso_percentile).toFixed(1)} of 30
+        </p>
+        <p title={scale} className="text-[11px]">
+          {bandsText(result.thresholds)}
         </p>
         {result.limited_history && <p>Limited history: compared with the whole population.</p>}
       </div>

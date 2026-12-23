@@ -150,7 +150,10 @@ def parse(content: bytes, minimum: int = MIN_ROWS) -> Parsed:
     sessions, errors, skipped = [], [], 0
     try:
         reader = csv.reader(io.StringIO(text, newline=""))
-        columns = [_column(c) for c in next(reader)]
+        header = next(reader, None)
+        if header is None:
+            raise CsvError("The file is empty")
+        columns = [_column(c) for c in header]
         repeated = sorted(c for c, n in Counter(columns).items() if n > 1 and c in REQUIRED + OPTIONAL)
         if repeated:
             raise CsvError(f"Columns given more than once: {', '.join(repeated)}")

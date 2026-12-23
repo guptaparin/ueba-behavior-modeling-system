@@ -1,9 +1,9 @@
 "use client";
 
-import { Icon, LevelLabel, Note, SectionTitle } from "@/components/ui";
-import { percent, SEVERITY } from "@/lib/format";
+import { ErrorNote, Icon, LevelLabel, Note, SectionTitle } from "@/components/ui";
+import { bands, FILL, percent, SEVERITY } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
-import type { Health, Level, Metrics } from "@/lib/types";
+import type { Health, Level, Metrics, Thresholds } from "@/lib/types";
 
 const LEVELS: Level[] = ["Low", "Medium", "High"];
 
@@ -32,7 +32,7 @@ export default function MetricsView({
   dataset: NonNullable<Health["dataset"]>;
   onOpenData: () => void;
 }) {
-  const { data, error } = useApi<Metrics>("/metrics");
+  const { data, error, retry } = useApi<Metrics>("/metrics");
   const source = !data
     ? ""
     : data.data === "synthetic"
@@ -73,24 +73,20 @@ export default function MetricsView({
               />
             </>
           )}
-          {data && (
-            <Stat
-              label="Score thresholds"
-              value={`Medium ${data.thresholds.medium} · Critical ${data.thresholds.high}`}
-              small
-            />
-          )}
         </div>
       </section>
 
       <section aria-label="Evaluation" className="min-h-0 overflow-y-auto">
         {error ? (
-          <Note title="Couldn't load metrics">{error.message}</Note>
+          <ErrorNote title="Couldn't load metrics" onRetry={retry}>
+            {error.message}
+          </ErrorNote>
         ) : !data ? (
           <Note title="Loading metrics…" />
         ) : (
           <article className="space-y-8 px-7 py-6">
             <p className="rounded-lg bg-raised px-4 py-3 text-xs">{source}</p>
+            <ScoreBands thresholds={data.thresholds} />
             {!data.accuracy_available ? (
               <p className="text-sm text-muted">{data.reason}</p>
             ) : (
@@ -107,7 +103,7 @@ export default function MetricsView({
                           </th>
                           <Cell>{percent(row.precision)}</Cell>
                           <Cell>{percent(row.recall)}</Cell>
-                          <Cell>{row.f1.toFixed(3)}</Cell>
+                          <Cell>{row.f1?.toFixed(3) ?? "n/a"}</Cell>
                           <Cell>{row.support}</Cell>
                         </tr>
                       );
@@ -173,6 +169,30 @@ export default function MetricsView({
         )}
       </section>
     </>
+  );
+}
+
+function ScoreBands({ thresholds }: { thresholds: Thresholds }) {
+  const { medium, high } = thresholds;
+  const range = bands(thresholds);
+  const width: Record<Level, number> = { Low: medium, Medium: high - medium, High: 101 - high };
+  return (
+    <section>
+      <SectionTitle>How a score becomes a severity</SectionTitle>
+      <ul className="flex gap-0.5">
+        {LEVELS.map((level) => (
+          <li key={level} className="min-w-0" style={{ flexGrow: width[level], flexBasis: 0 }}>
+            <span aria-hidden="true" className={`block h-2 rounded ${FILL[level]}`} />
+            <LevelLabel level={level} className="mt-1.5 block text-xs" />
+            <span className="block text-lg font-semibold tabular-nums">{range[level]}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-muted">
+        Score = 70 × Random Forest risk + 30 × Isolation Forest percentile. The cut-offs were tuned on
+        validation data, so they are not round numbers: a score of {medium - 1} is still {SEVERITY.Low}.
+      </p>
+    </section>
   );
 }
 

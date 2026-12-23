@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ComparisonTable, Reasons, Score } from "@/components/alerts/Explanation";
-import { Icon, Note, ToolButton, UnseenBadge, type IconName } from "@/components/ui";
+import { ErrorNote, Icon, Note, ToolButton, UnseenBadge, type IconName } from "@/components/ui";
 import { ApiError, postJson } from "@/lib/api";
 import { dayTime } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
@@ -34,7 +34,7 @@ export default function EventDetail({
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ id: number; message: string }>();
-  const { data, error } = useApi<Detail>(id === null ? null : `/events/${id}`, version);
+  const { data, error, retry } = useApi<Detail>(id === null ? null : `/events/${id}`, version);
 
   const triage = async (action: TriageAction) => {
     if (id === null) return;
@@ -79,7 +79,9 @@ export default function EventDetail({
         {id === null ? (
           <Note title="Select an event">Its score, baseline comparison and reasons appear here.</Note>
         ) : error ? (
-          <Note title="Couldn't load this event">{error.message}</Note>
+          <ErrorNote title="Couldn't load this event" onRetry={retry}>
+            {error.message}
+          </ErrorNote>
         ) : !data ? (
           <Note title="Scoring details…" />
         ) : (

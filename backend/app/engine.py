@@ -43,6 +43,10 @@ class Invalid(Exception):
     pass
 
 
+class Unavailable(Exception):
+    pass
+
+
 class Engine:
     def __init__(self, data_dir: str | Path, seed: int | None = None):
         self.data_dir = Path(data_dir)
@@ -94,6 +98,12 @@ class Engine:
     def clock(self) -> datetime:
         """Simulated time: the latest login seen."""
         return max(e.session.login_time for e in self.entries.values())
+
+    def metrics(self) -> dict:
+        with self.lock:
+            if self.bundle is None:
+                raise Unavailable("The model is loading. Try again.")
+            return self.bundle.metrics
 
     def total(self) -> int:
         return len(self.entries)
@@ -267,6 +277,7 @@ class Engine:
             "score": scored.score, "raw_score": scored.raw_score, "level": scored.level,
             "unseen_pattern": scored.unseen_pattern, "rf_risk": scored.rf_risk,
             "iso_percentile": scored.iso_percentile,
+            "thresholds": {"medium": self.bundle.thresholds[0], "high": self.bundle.thresholds[1]},
             "limited_history": self.bundle.baselines.for_user(session.user_id).limited_history,
             "comparison": self._comparison(session, previous),
             "explanation": {
@@ -332,13 +343,13 @@ class Engine:
     def simulate(self, user_id: str, preset: str, overrides: dict, save: bool) -> dict:
         with self.lock:
             usual = self._usual(user_id)
-            params = scenarios.preset_params(preset, usual)
+            previous = self.by_user[user_id][-1].session
+            params = scenarios.preset_params(preset, usual, previous)
             if "hour" in overrides and "travel_gap_hours" not in overrides:
                 params["travel_gap_hours"] = None
             params |= overrides
             if params["location"] not in CITIES and params["location"] != usual.location:
                 raise Invalid("Unknown city")
-            previous = self.by_user[user_id][-1].session
             session = scenarios.build_session(
                 user_id, usual, params, scenarios.login_for(params, self.clock, previous))
             explanation = self.bundle.explain(session, previous)
@@ -402,7 +413,8 @@ class Engine:
                         params["data_mb"] = round(max(usual.data_mb, 40) * change.pop("data_x"), 1)
                     params |= change
                 else:
-                    params = scenarios.preset_params(self.rng.choice(list(scenarios.PRESETS)[1:]), usual)
+                    params = scenarios.preset_params(self.rng.choice(list(scenarios.PRESETS)[1:]), usual,
+                                                     self.by_user[user_id][-1].session)
                 session = scenarios.build_session(user_id, usual, params, at)
             return self.item(self.add(replace(session, scenario="live")))
 

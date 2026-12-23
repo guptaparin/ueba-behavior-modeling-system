@@ -39,6 +39,12 @@ export interface Contribution {
   reason: string;
 }
 
+/** The model's tuned cut-offs: scores from `medium` are Medium, from `high` Critical. */
+export interface Thresholds {
+  medium: number;
+  high: number;
+}
+
 export interface Explained {
   score: number;
   raw_score: number;
@@ -46,6 +52,7 @@ export interface Explained {
   unseen_pattern: boolean;
   rf_risk: number;
   iso_percentile: number;
+  thresholds: Thresholds;
   limited_history: boolean;
   comparison: Comparison[];
   explanation: { base_points: number; iso_points: number; contributions: Contribution[] };
@@ -135,12 +142,12 @@ export interface SimResult extends Explained {
 export interface Metrics {
   data: "synthetic" | "upload";
   accuracy_available: boolean;
-  thresholds: { medium: number; high: number };
+  thresholds: Thresholds;
   reason?: string;
   sessions?: number;
   // Present only when accuracy_available.
   test_sessions: number;
-  per_class: Record<Level, { precision: number; recall: number; f1: number; support: number }>;
+  per_class: Record<Level, { precision: number | null; recall: number | null; f1: number | null; support: number }>;
   confusion_matrix: number[][];
   pr_auc_high: number | null;
   false_alerts_per_1000: number | null;

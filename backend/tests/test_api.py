@@ -1,7 +1,10 @@
+import asyncio
 import json
 import socket
+import sqlite3
 import threading
 import time
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -10,7 +13,9 @@ from fastapi.testclient import TestClient
 
 from app import db, model
 from app.features import previous_sessions
+from app.live import Hub
 from app.main import create_app
+from app.routes import ready
 from app.scenarios import PRESETS
 
 
@@ -138,6 +143,13 @@ def test_detail_explains_the_listed_score(client):
     assert any(row["unusual"] for row in detail["comparison"])
     assert detail["history"] == [] and detail["status"] == "new"
     assert client.get("/api/events/99999999").status_code == 404
+
+
+def test_scored_events_carry_the_thresholds_that_set_their_level(client, dataset, bundle):
+    expected = {"medium": bundle.thresholds[0], "high": bundle.thresholds[1]}
+    event_id = get(client, "/api/events", limit=1)["items"][0]["id"]
+    assert get(client, f"/api/events/{event_id}")["thresholds"] == expected
+    assert simulate(client, dataset.users[0].user_id, "typical")["thresholds"] == expected
 
 
 def test_triage_is_saved_and_leaves_scores_alone(data_dir):
@@ -274,7 +286,8 @@ def test_stream_delivers_a_scored_event(data_dir):
         while not server.started:
             assert time.time() < deadline, "server did not start"
             time.sleep(0.05)
-        with httpx.stream("GET", f"http://127.0.0.1:{port}/api/stream", timeout=10) as response:
+        ui = {"Origin": "http://localhost:3000", "Sec-Fetch-Site": "cross-site"}
+        with httpx.stream("GET", f"http://127.0.0.1:{port}/api/stream", headers=ui, timeout=10) as response:
             assert response.headers["content-type"].startswith("text/event-stream")
             line = next(x for x in response.iter_lines() if x.startswith("data:"))
         event = json.loads(line[5:])
@@ -301,3 +314,67 @@ def test_health_waits_while_a_dataset_is_loading(client):
         engine.bundle = bundle
     request.join(timeout=10)
     assert seen["model_loaded"] is True
+
+
+def travel_speed(result) -> float:
+    return next(c["value"] for c in result["explanation"]["contributions"] if c["feature"] == "travel_speed_kmh")
+
+
+def test_impossible_travel_still_travels_after_it_is_saved(client, dataset):
+    user = dataset.users[0].user_id
+    first = simulate(client, user, "impossible_travel", save=True)
+    again = simulate(client, user, "impossible_travel")
+    assert travel_speed(first) > 900 and travel_speed(again) > 900
+    assert again["params"]["location"] != first["params"]["location"]
+
+
+def test_metrics_mid_switch_is_unavailable_not_a_crash(client):
+    engine = client.app.state.engine
+    client.app.dependency_overrides[ready] = lambda: engine  # passed the check, then the switch began
+    bundle, engine.bundle = engine.bundle, None
+    try:
+        assert client.get("/api/metrics").status_code == 503
+    finally:
+        engine.bundle = bundle
+
+
+def test_a_user_id_with_a_slash_has_a_baseline(tmp_path, dataset, bundle):
+    name = dataset.users[0].user_id
+    renamed = replace(dataset,
+                      users=[replace(u, user_id=f"CORP/{u.user_id}") for u in dataset.users],
+                      sessions=[replace(s, user_id=f"CORP/{s.user_id}") for s in dataset.sessions])
+    build_data_dir(tmp_path, renamed, bundle)
+    with open_client(tmp_path) as c:
+        assert get(c, f"/api/users/CORP%2F{name}/baseline")["user_id"] == f"CORP/{name}"
+
+
+@pytest.mark.parametrize("headers", [{"Origin": "http://evil.example"}, {"Sec-Fetch-Site": "cross-site"}])
+def test_other_websites_cannot_start_the_stream(client, headers):
+    # The stream writes new events, so it is guarded like any other change.
+    assert client.get("/api/stream", headers=headers).status_code == 403
+
+
+def test_the_ticker_survives_a_failed_event():
+    class Flaky:
+        calls = 0
+
+        def live_event(self):
+            self.calls += 1
+            if self.calls == 1:
+                raise sqlite3.OperationalError("database is locked")
+            return {"id": self.calls}
+
+    async def first_event():
+        stream = Hub(Flaky(), 0.01).stream()
+        await anext(stream)  # the ": connected" comment
+        try:
+            return await asyncio.wait_for(anext(stream), 5)
+        finally:
+            await stream.aclose()
+
+    assert asyncio.run(first_event()) == 'data: {"id": 2}\n\n'
+
+
+def test_an_oversized_body_is_refused_before_it_is_read(client):
+    response = client.post("/api/datasets", files={"file": ("big.csv", b"x" * 23_000_000, "text/csv")})
+    assert response.status_code == 413, response.text

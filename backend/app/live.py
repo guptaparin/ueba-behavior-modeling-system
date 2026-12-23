@@ -2,11 +2,13 @@
 
 import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator
 
 from app.engine import Engine
 
 KEEP_ALIVE_SECONDS = 15
+log = logging.getLogger(__name__)
 
 
 class Hub:
@@ -18,7 +20,11 @@ class Hub:
     async def _tick(self) -> None:
         while True:
             await asyncio.sleep(self.interval)
-            event = await asyncio.to_thread(self.engine.live_event)
+            try:
+                event = await asyncio.to_thread(self.engine.live_event)
+            except Exception:  # e.g. the database is briefly locked; try again next tick
+                log.exception("Could not make a live event")
+                continue
             if event:
                 for queue in self.listeners:
                     if not queue.full():

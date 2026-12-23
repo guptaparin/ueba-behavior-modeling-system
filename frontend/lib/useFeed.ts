@@ -12,6 +12,7 @@ interface FeedState {
   cursor: number | null;
   total: number;
   error?: string;
+  moreError?: string;
 }
 
 export type StreamState = "live" | "connecting" | "paused" | "off";
@@ -107,11 +108,11 @@ export function useFeed(
       const page = await api<FeedPage>(`/events?${key}&cursor=${current.cursor}`);
       setState((old) =>
         old?.key === key
-          ? { ...old, items: merge(old.items, page.items), cursor: page.next_cursor }
+          ? { ...old, items: merge(old.items, page.items), cursor: page.next_cursor, moreError: undefined }
           : old,
       );
     } catch (error) {
-      setState((old) => (old?.key === key ? { ...old, error: (error as ApiError).message } : old));
+      setState((old) => (old?.key === key ? { ...old, moreError: (error as ApiError).message } : old));
     }
   }, [current, key]);
 
@@ -129,6 +130,8 @@ export function useFeed(
     total: current?.total ?? 0,
     hasMore: Boolean(current?.cursor),
     error: current?.error,
+    moreError: current?.moreError,
+    retry: () => setVersion((v) => v + 1),
     stream,
     loadMore,
     setStatus,

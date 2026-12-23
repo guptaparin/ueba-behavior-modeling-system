@@ -2,9 +2,9 @@ from dataclasses import replace
 
 import numpy as np
 
-from app.features import FEATURE_NAMES, previous_sessions
+from app.features import FEATURE_NAMES, feature_rows, previous_sessions
 from app.generator import ATTACKS, START_DATE
-from app.model import is_unseen, level_for, load, save
+from app.model import TEST, TRAIN, VALIDATION, _evaluate, is_unseen, level_for, load, save
 
 
 def scored_test_period(bundle, dataset):
@@ -133,3 +133,13 @@ def test_the_model_learns_devices_and_live_scoring_uses_them(bundle, dataset):
     assert learned, "the test data has a replaced laptop"
     for s, p in learned[:5]:
         assert bundle.score(s, p).features[FEATURE_NAMES.index("new_device")] == 0
+
+
+def test_a_class_missing_from_the_test_rows_has_no_score_rather_than_zero(dataset, bundle):
+    X = feature_rows(dataset.sessions, bundle.baselines, bundle.devices)
+    labels = np.array([s.risk_label for s in dataset.sessions])
+    days = np.array([(s.login_time.date() - dataset.start_date).days for s in dataset.sessions])
+    masks = (np.isin(days, TRAIN), np.isin(days, VALIDATION), np.isin(days, TEST) & (labels != "High"))
+    metrics = _evaluate(bundle.forest, bundle.iso, bundle.iso_sorted, bundle.thresholds,
+                        X, labels, None, masks, 0)
+    assert metrics["per_class"]["High"] == {"precision": None, "recall": None, "f1": None, "support": 0}

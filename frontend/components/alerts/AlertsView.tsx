@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import EventDetail from "@/components/alerts/EventDetail";
 import EventRow from "@/components/alerts/EventRow";
-import { Icon, Note } from "@/components/ui";
+import { ErrorNote, Icon, Note } from "@/components/ui";
 import type { FeedFilter } from "@/lib/filter";
 import { dayTime } from "@/lib/format";
 import { useFeed, type StreamState } from "@/lib/useFeed";
@@ -191,7 +191,9 @@ export default function AlertsView({
           {feed.loading ? (
             <Note title="Loading alerts…" />
           ) : feed.error ? (
-            <Note title="Couldn't load alerts">{feed.error}</Note>
+            <ErrorNote title="Couldn't load alerts" onRetry={feed.retry}>
+              {feed.error}
+            </ErrorNote>
           ) : !feed.items.length ? (
             <Note title="No matching events">Try another filter or clear the search.</Note>
           ) : (
@@ -206,9 +208,14 @@ export default function AlertsView({
                   />
                 ))}
               </ul>
+              {feed.moreError && (
+                <p role="alert" className="px-5 pt-3 text-center text-xs text-critical">
+                  {feed.moreError}
+                </p>
+              )}
               {feed.hasMore && (
                 <button type="button" onClick={feed.loadMore} className="w-full py-4 text-xs text-accent">
-                  Load more
+                  {feed.moreError ? "Try again" : "Load more"}
                 </button>
               )}
             </>

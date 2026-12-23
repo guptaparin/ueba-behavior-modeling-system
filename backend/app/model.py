@@ -160,7 +160,8 @@ def _evaluate(forest, iso, iso_sorted, thresholds, X, labels, scenarios, masks, 
         "accuracy_available": True,
         "test_sessions": int(held_out.sum()),
         "per_class": {
-            label: {"precision": float(p), "recall": float(r), "f1": float(f), "support": int(n)}
+            label: {"precision": float(p) if n else None, "recall": float(r) if n else None,
+                    "f1": float(f) if n else None, "support": int(n)}
             for label, p, r, f, n in zip(RISK_LABELS, precision, recall, f1, support)
         },
         "confusion_matrix": confusion_matrix(truth, guess, labels=RISK_LABELS).tolist(),

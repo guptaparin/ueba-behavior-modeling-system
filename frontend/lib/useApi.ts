@@ -10,6 +10,8 @@ import { api, ApiError } from "@/lib/api";
 export function useApi<T>(path: string | null, version = 0) {
   const [state, setState] = useState<{ path: string; data?: T; error?: ApiError }>();
 
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     if (path === null) return;
     const controller = new AbortController();
@@ -20,8 +22,8 @@ export function useApi<T>(path: string | null, version = 0) {
       },
     );
     return () => controller.abort();
-  }, [path, version]);
+  }, [path, version, attempt]);
 
   const current = state?.path === path ? state : undefined;
-  return { data: current?.data, error: current?.error };
+  return { data: current?.data, error: current?.error, retry: () => setAttempt((a) => a + 1) };
 }

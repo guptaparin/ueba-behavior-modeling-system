@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ComparisonTable, Reasons, Score } from "@/components/alerts/Explanation";
 import Controls from "@/components/simulator/Controls";
-import { Note, UnseenBadge } from "@/components/ui";
+import { ErrorNote, Note, UnseenBadge } from "@/components/ui";
 import { ApiError, postJson } from "@/lib/api";
 import { dayTime } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
@@ -48,7 +48,7 @@ export default function SimulatorView({
       const result = await postJson<SimResult>("/simulator/run", {
         user_id: shown,
         preset,
-        params: sim.values,
+        params: sim.sent,
         save: true,
       });
       setSaved({ key: sim.key, id: result.event_id ?? undefined });
@@ -102,9 +102,17 @@ export default function SimulatorView({
 
       <section aria-label="Simulated session" className="@container min-h-0 overflow-y-auto">
         {scenarios.error ? (
-          <Note title="Couldn't load the simulator">{scenarios.error.message}</Note>
+          <ErrorNote title="Couldn't load the simulator" onRetry={scenarios.retry}>
+            {scenarios.error.message}
+          </ErrorNote>
         ) : !scenarios.data || !sim.values || !sim.result ? (
-          <Note title={sim.error ? "Couldn't score this session" : "Scoring…"}>{sim.error}</Note>
+          sim.error ? (
+            <ErrorNote title="Couldn't score this session" onRetry={sim.retry}>
+              {sim.error}
+            </ErrorNote>
+          ) : (
+            <Note title="Scoring…" />
+          )
         ) : (
           // Narrow: score, sliders, reasons, with the score pinned. Wide: sliders beside the rest.
           <div className="grid items-start gap-x-8 gap-y-6 px-7 pb-6 @2xl:grid-cols-[15rem_minmax(0,1fr)]">

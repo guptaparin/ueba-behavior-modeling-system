@@ -28,6 +28,7 @@ export function useSimulation(user: string | null, preset: string, ranges: Scena
     error?: string;
   }>();
   const sent = tuned?.key === key ? tuned.params : undefined;
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!user) return;
@@ -48,7 +49,7 @@ export function useSimulation(user: string | null, preset: string, ranges: Scena
       clearTimeout(timer);
       controller.abort();
     };
-  }, [user, preset, key, sent]);
+  }, [user, preset, key, sent, attempt]);
 
   const current = response?.key === key ? response : undefined;
   const values = sent ?? (current?.result && ranges ? clamp(current.result.params, ranges) : undefined);
@@ -59,6 +60,9 @@ export function useSimulation(user: string | null, preset: string, ranges: Scena
     result: current?.result,
     error: current?.error,
     pending: !current || current.sent !== sent,
+    /** What the preview was scored from; saving must send the same, not the clamped slider values. */
+    sent,
+    retry: () => setAttempt((a) => a + 1),
     tune: (patch: Partial<SimParams>) => {
       if (values && ranges) setTuned({ key, params: clamp({ ...values, ...patch }, ranges) });
     },

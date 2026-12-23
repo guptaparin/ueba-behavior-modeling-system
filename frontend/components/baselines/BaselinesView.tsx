@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { riskColor } from "@/components/shell/Sidebar";
-import { Icon, LevelLabel, Note, SectionTitle } from "@/components/ui";
+import { ErrorNote, Icon, LevelLabel, Note, SectionTitle } from "@/components/ui";
 import { dayTime, FILL, SEVERITY } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 import type { Baseline, Metrics, Summary } from "@/lib/types";
@@ -23,7 +23,7 @@ export default function BaselinesView({
   const [search, setSearch] = useState("");
   const metrics = useApi<Metrics>("/metrics");
   const shown = user ?? summary?.users[0]?.user_id ?? null;
-  const { data, error } = useApi<Baseline>(shown && `/users/${encodeURIComponent(shown)}/baseline`);
+  const { data, error, retry } = useApi<Baseline>(shown && `/users/${encodeURIComponent(shown)}/baseline`);
   const needle = search.trim().toLowerCase();
   const users = summary?.users.filter((u) => `${u.user_id} ${u.role}`.toLowerCase().includes(needle)) ?? [];
   const thresholds = metrics.data?.thresholds;
@@ -76,7 +76,9 @@ export default function BaselinesView({
 
       <section aria-label="Learned baseline" className="min-h-0 overflow-y-auto">
         {error ? (
-          <Note title="Couldn't load this user">{error.message}</Note>
+          <ErrorNote title="Couldn't load this user" onRetry={retry}>
+            {error.message}
+          </ErrorNote>
         ) : !data ? (
           <Note title="Loading baseline…" />
         ) : (

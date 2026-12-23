@@ -10,10 +10,10 @@
 - ML Approach: Isolation Forest (anomaly detection) + Random Forest (Low/Medium/High risk classification).
 
 # Status (2026-12-23)
-- Done: M1 setup, M2 data + SQLite, M3 ML core, M4 API + SSE + triage + device memory, M5 CSV upload + retraining, M6 UI shell + Live Alerts, M7 Baselines + Simulator + Metrics + upload dialog. 77 backend tests pass; build and lint clean; all views checked in the browser.
-- **Stopped before M8 at the user's request; it needs their go-ahead.**
+- Done: M1-M7, and M8 demo polish (Sonnet audit fixes, score bands in the UI, README with demo script). 87 backend tests pass; build and lint clean; thresholds, stream, simulator save and metrics checked in the browser.
+- Not checked in the browser: the new retry buttons.
 - Plan (approved): `C:\Users\parin\.claude\plans\build-a-full-stack-user-bubbly-moth-of-717748c1-49e9-447e-a009-c544ea5d6499.md`
-- Next: M8 demo polish (README with architecture + walkthrough script, final verification; `frontend/README.md` is still the scaffold one).
+- All planned milestones are done.
 
 # Commands
 - Train + metrics: `backend\.venv\Scripts\python backend\train.py` (~3s, writes `backend\data\`)
@@ -33,6 +33,7 @@
 - `GET /api/stream` sends one feed item per `data:` line every ~4s while connected; pause = close the EventSource. Uploaded datasets send none.
 - `POST /api/simulator/run` takes `{user_id, preset, params, save}` and returns the resolved `params` for the sliders. Send `travel_gap_hours: null` (or just `hour`) to drop the travel gap.
 - Metrics: check `accuracy_available`; unlabelled uploads have only `reason`. PR-AUC and rates can be null.
+- `GET /api/stream` writes events, so it refuses foreign origins. Per-class metrics are null when a class has no test rows.
 - Rejected upload: 422 with `detail.message` and `detail.errors[{line, error}]`.
 - Backend accepts only hosts 127.0.0.1/localhost, and writes only from origin http://localhost:3000. Open the UI at `localhost:3000`, not `127.0.0.1:3000`.
 
@@ -40,6 +41,7 @@
 - Injected attacks must take over a routine session slot, otherwise session length / login gap leak the label (test guards this).
 - Baselines are frozen except devices: `DeviceMemory` treats a device as known after 5 sessions scored Low. It uses model verdicts, never labels, so training fits twice. Live and saved-simulator events store their verdict (`live_events` table), replayed on load; previews never count.
 - Test-day results: High 68/69 Critical, false alerts 35/1000, badge 12% of normal, 23ms score+explain.
+- The backend has no auto-reload: after backend changes, restart it, or a newer UI meets an older API.
 - `joblib.load` can execute code: only load models this app wrote (uploads are CSV only).
 - Frontend is Next 16 with `cacheComponents` on: read `frontend/node_modules/next/dist/docs/` before writing UI code.
 - The reference image is `ui-reference.png.png` (double extension).
@@ -49,6 +51,7 @@
 - Metrics are on synthetic data; say so wherever they're shown.
 
 # Frontend
+- Severity cut-offs come from the model: `thresholds` on scored events and `/api/metrics`. Never hardcode them.
 - One client page (`components/shell/Dashboard.tsx`); views are state, not routes. Shapes in `lib/types.ts`.
 - No cached or sample scores: a failed `/health` poll (5s) replaces the whole UI with the offline screen.
 - A dataset switch remounts the workspace (`key={dataset.id}`); the upload dialog sits outside it so its report survives.
