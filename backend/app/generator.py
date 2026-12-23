@@ -225,6 +225,11 @@ def breach_session(persona: Persona, kind: str, day: date, rng) -> Session:
     raise ValueError(f"unknown breach: {kind}")
 
 
+def _length(rng) -> float:
+    """Hours for a routine session; quick check-ins are normal too."""
+    return float(rng.uniform(0.2, 2) if rng.random() < 0.15 else rng.uniform(3, 4.5))
+
+
 def _routine(persona: Persona, rng) -> dict[int, list[Session]]:
     """The user's benign sessions, keyed by day number."""
     home = persona.user.home_city
@@ -260,11 +265,11 @@ def _routine(persona: Persona, rng) -> dict[int, list[Session]]:
                 elif roll < 0.024:
                     extra.update(files_x=float(rng.uniform(2, 3)), data_x=float(rng.uniform(2, 3.5)),
                                  scenario="heavy_day")
-                morning = float(rng.uniform(3, 4.5))
+                morning = _length(rng)
                 sessions.append(make_session(persona, day, start, morning, rng, **extra))
                 if rng.random() < 0.9:
                     sessions.append(make_session(persona, day, start + morning + float(rng.uniform(0.4, 1.2)),
-                                                 float(rng.uniform(3, 4.5)), rng, **kwargs))
+                                                 _length(rng), rng, **kwargs))
             if rng.random() < 0.015:
                 late = {**kwargs, "scenario": "late_night"}
                 sessions.append(make_session(persona, day, persona.work_start + float(rng.uniform(11, 14)),
@@ -290,15 +295,24 @@ def generate_dataset(seed: int = 42, n_users: int = 40) -> Dataset:
                    if days[n] and all(s.scenario != "business_trip" for s in days[n])]
         # One of each attack per user, plus seven policy breaches, on separate days.
         kinds = list(ATTACKS) + [BREACHES[int(rng.integers(len(BREACHES)))] for _ in range(2)] + list(BREACHES)
-        chosen = rng.choice(working, size=len(kinds), replace=False)
+        chosen = [int(n) for n in rng.choice(working, size=len(kinds), replace=False)]
+        # Impossible travel needs an earlier session the same day to travel "from".
+        travel = kinds.index("impossible_travel")
+        if len(days[chosen[travel]]) < 2:
+            spare = [n for n in working if len(days[n]) >= 2 and n not in chosen]
+            chosen[travel] = spare[int(rng.integers(len(spare)))]
         for kind, n in zip(kinds, chosen):
-            n = int(n)
             day = START_DATE + timedelta(days=n)
+            # The event takes over a routine slot, so its length and the gap between
+            # logins don't reveal that it was injected.
+            index = len(days[n]) - 1 if kind == "impossible_travel" else int(rng.integers(len(days[n])))
+            slot = days[n].pop(index)
             if kind in ATTACKS:
-                previous = max(days[n], key=lambda s: s.logout_time)
-                sessions.append(attack_session(persona, kind, day, rng, previous))
+                previous = max(days[n], key=lambda s: s.logout_time, default=None)
+                event = attack_session(persona, kind, day, rng, previous)
             else:
-                sessions.append(breach_session(persona, kind, day, rng))
+                event = breach_session(persona, kind, day, rng)
+            sessions.append(replace(event, logout_time=event.login_time + (slot.logout_time - slot.login_time)))
         for daily in days.values():
             sessions.extend(daily)
 
