@@ -5,3 +5,11 @@ __pycache__/
 node_modules/
 .next/
 *.log
+
+# Secrets, local databases and models
+.env*
+*.db
+*.joblib
+
+# Local design reference (third-party image, not published)
+ui-reference.png.png

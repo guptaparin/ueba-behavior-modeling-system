@@ -12,7 +12,7 @@
 # Status (2026-12-23)
 - Done: M1-M7, and M8 demo polish (Sonnet audit fixes, score bands in the UI, README with demo script). 87 backend tests pass; build and lint clean; thresholds, stream, simulator save and metrics checked in the browser.
 - Not checked in the browser: the new retry buttons.
-- Plan (approved): `C:\Users\parin\.claude\plans\build-a-full-stack-user-bubbly-moth-of-717748c1-49e9-447e-a009-c544ea5d6499.md`
+- Plan (approved): `~\.claude\plans\build-a-full-stack-user-bubbly-moth-of-717748c1-49e9-447e-a009-c544ea5d6499.md`
 - All planned milestones are done.
 
 # Commands
@@ -44,7 +44,7 @@
 - The backend has no auto-reload: after backend changes, restart it, or a newer UI meets an older API.
 - `joblib.load` can execute code: only load models this app wrote (uploads are CSV only).
 - Frontend is Next 16 with `cacheComponents` on: read `frontend/node_modules/next/dist/docs/` before writing UI code.
-- The reference image is `ui-reference.png.png` (double extension).
+- The reference image `ui-reference.png.png` (double extension) is local only, never commit it.
 - All scores are recomputed from the active model on load; none are stored. Uploads save `data/model-<id>.joblib`.
 - `train.py` adds a new demo dataset each run; only the newest is listed. Old rows stay in `ueba.db`.
 - Live events come from each user's own past login times; picking arbitrary times flags half of them.
