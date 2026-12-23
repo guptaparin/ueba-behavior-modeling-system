@@ -287,3 +287,17 @@ def test_stream_delivers_a_scored_event(data_dir):
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+
+
+def test_health_waits_while_a_dataset_is_loading(client):
+    """Mid-switch the engine has no model; the dashboard must not see that."""
+    engine = client.app.state.engine
+    seen = {}
+    with engine.lock:
+        bundle, engine.bundle = engine.bundle, None
+        request = threading.Thread(target=lambda: seen.update(client.get("/api/health").json()))
+        request.start()
+        time.sleep(0.3)
+        engine.bundle = bundle
+    request.join(timeout=10)
+    assert seen["model_loaded"] is True

@@ -29,7 +29,7 @@ export default function EventDetail({
 }: {
   id: number | null;
   onStatus: (id: number, status: TriageStatus) => void;
-  onSimulate: () => void;
+  onSimulate: (user: string | null) => void;
 }) {
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -66,7 +66,7 @@ export default function EventDetail({
         ))}
         <button
           type="button"
-          onClick={onSimulate}
+          onClick={() => onSimulate(data?.user_id ?? null)}
           title="Simulate attack"
           className="ml-auto flex items-center gap-2 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium whitespace-nowrap"
         >

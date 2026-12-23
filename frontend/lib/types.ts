@@ -85,3 +85,87 @@ export interface Summary {
   users: MonitoredUser[];
   sim_time: string;
 }
+
+export interface Baseline {
+  user_id: string;
+  role: string;
+  home_city: string;
+  session_count: number;
+  limited_history: boolean;
+  login_from: string;
+  login_to: string;
+  duration_hours: number;
+  files: number;
+  data_mb: number;
+  sensitive_files: number;
+  weekend_rate: number;
+  devices: string[];
+  learned_devices: string[];
+  ip_ranges: string[];
+  locations: string[];
+  recent: { id: number; login_time: string; score: number; level: Level }[];
+}
+
+export interface SimParams {
+  hour: number;
+  duration_hours: number;
+  failed_attempts: number;
+  files_accessed: number;
+  data_mb: number;
+  sensitive_files: number;
+  travel_gap_hours: number | null;
+  location: string;
+  device: "usual" | "new";
+  device_name: string;
+  ip: "usual" | "new";
+}
+
+export interface Scenarios {
+  presets: { id: string; name: string }[];
+  ranges: Record<string, { min: number; max: number }>;
+  locations: string[];
+}
+
+export interface SimResult extends Explained {
+  event_id: number | null;
+  params: SimParams;
+  login_time: string;
+}
+
+export interface Metrics {
+  data: "synthetic" | "upload";
+  accuracy_available: boolean;
+  thresholds: { medium: number; high: number };
+  reason?: string;
+  sessions?: number;
+  // Present only when accuracy_available.
+  test_sessions: number;
+  per_class: Record<Level, { precision: number; recall: number; f1: number; support: number }>;
+  confusion_matrix: number[][];
+  pr_auc_high: number | null;
+  false_alerts_per_1000: number | null;
+  unseen_badge_rate_normal: number | null;
+  leave_one_attack_out: Record<
+    string,
+    { events: number; flagged: number; critical: number; flagged_or_badged: number }
+  >;
+  feature_importance: Record<string, number>;
+}
+
+export interface DatasetRow {
+  id: number;
+  name: string;
+  kind: "synthetic" | "upload";
+  created_at: string;
+  is_active: boolean;
+  events: number;
+}
+
+export interface ImportResult {
+  rows_imported: number;
+  rows_skipped: number;
+  errors: { line: number; error: string }[];
+  unknown_locations: string[];
+  forest_retrained: boolean;
+  note: string;
+}

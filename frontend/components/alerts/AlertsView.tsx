@@ -33,6 +33,7 @@ export default function AlertsView({
   onPause,
   onLiveEvent,
   onSimulate,
+  onOpenData,
 }: {
   dataset: NonNullable<Health["dataset"]>;
   simTime: string | undefined;
@@ -43,7 +44,8 @@ export default function AlertsView({
   paused: boolean;
   onPause: (paused: boolean) => void;
   onLiveEvent: () => void;
-  onSimulate: () => void;
+  onSimulate: (user: string | null) => void;
+  onOpenData: () => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -70,6 +72,7 @@ export default function AlertsView({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement;
       if (event.key === "/" && !typing) {
         event.preventDefault();
@@ -95,6 +98,7 @@ export default function AlertsView({
         <header className="space-y-3 px-5 pt-6 pb-3">
           <div className="flex items-center justify-between">
             <h1 className="text-2xl font-semibold">Live Alerts</h1>
+            <div className="flex gap-2">
             {feed.stream !== "off" && (
               <button
                 type="button"
@@ -106,6 +110,16 @@ export default function AlertsView({
                 <Icon name={paused ? "play" : "pause"} className="size-4" />
               </button>
             )}
+              <button
+                type="button"
+                onClick={onOpenData}
+                aria-label="Datasets and CSV upload"
+                title="Datasets and CSV upload"
+                className="rounded-full bg-accent p-2"
+              >
+                <Icon name="plus" className="size-4" />
+              </button>
+            </div>
           </div>
           <p className="flex items-center gap-2 text-[11px] text-muted">
             <span

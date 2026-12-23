@@ -26,7 +26,9 @@ def any_engine(request: Request) -> Engine:
 
 
 def ready(engine: Engine = Depends(any_engine)) -> Engine:
-    if engine.bundle is None:
+    with engine.lock:  # a dataset switch holds this while there is briefly no model
+        loaded = engine.bundle is not None
+    if not loaded:
         raise HTTPException(503, "No trained model. Run train.py first.")
     return engine
 
@@ -36,12 +38,13 @@ router = APIRouter(prefix="/api", dependencies=[Depends(guard)])
 
 @router.get("/health")
 def health(engine: Engine = Depends(any_engine)) -> dict:
-    loaded = engine.bundle is not None
-    return {
-        "status": "ok",
-        "model_loaded": loaded,
-        "dataset": engine.dataset | {"events": engine.total()} if loaded else None,
-    }
+    with engine.lock:
+        loaded = engine.bundle is not None
+        return {
+            "status": "ok",
+            "model_loaded": loaded,
+            "dataset": engine.dataset | {"events": engine.total()} if loaded else None,
+        }
 
 
 @router.get("/summary")

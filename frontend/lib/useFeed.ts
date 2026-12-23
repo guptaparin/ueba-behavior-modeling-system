@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, API, ApiError } from "@/lib/api";
 import { matches, toQuery, type FeedFilter } from "@/lib/filter";
 import type { FeedItem, FeedPage, TriageStatus } from "@/lib/types";
@@ -57,21 +57,25 @@ export function useFeed(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, version]);
 
+  // The stream handler outlives renders, so it reads the current filter from here.
+  const latest = useRef(filter);
+  useEffect(() => {
+    latest.current = filter;
+  });
+
   const receive = useCallback(
     (item: FeedItem) => {
-      let shown = false;
-      setState((old) => {
-        if (!old || old.items.some((i) => i.id === item.id)) return old;
-        // Search also covers IP addresses, which feed items don't carry: ask the server.
-        if (old.filter.search) {
-          setVersion((v) => v + 1);
-          return old;
-        }
-        if (!matches(item, old.filter)) return old;
-        shown = true;
-        return { ...old, items: [item, ...old.items], total: old.total + 1 };
-      });
-      queueMicrotask(() => onLive(item, shown));
+      const searching = Boolean(latest.current.search.trim());
+      const shown = !searching && matches(item, latest.current);
+      // Search also covers IP addresses, which feed items don't carry: ask the server.
+      if (searching) setVersion((v) => v + 1);
+      else if (shown)
+        setState((old) =>
+          !old || old.items.some((i) => i.id === item.id) || !matches(item, old.filter)
+            ? old
+            : { ...old, items: [item, ...old.items], total: old.total + 1 },
+        );
+      onLive(item, shown);
     },
     [onLive],
   );

@@ -10,10 +10,10 @@
 - ML Approach: Isolation Forest (anomaly detection) + Random Forest (Low/Medium/High risk classification).
 
 # Status (2026-12-23)
-- Done: M1 setup, M2 data + SQLite, M3 ML core, M4 API + SSE + triage + device memory, M5 CSV upload + retraining + dataset switching. 76 tests pass.
-- M6 done: UI shell and Live Alerts (build + lint clean, checked in browser). M7 in progress; stop before M8.
+- Done: M1 setup, M2 data + SQLite, M3 ML core, M4 API + SSE + triage + device memory, M5 CSV upload + retraining, M6 UI shell + Live Alerts, M7 Baselines + Simulator + Metrics + upload dialog. 77 backend tests pass; build and lint clean; all views checked in the browser.
+- **Stopped before M8 at the user's request; it needs their go-ahead.**
 - Plan (approved): `C:\Users\parin\.claude\plans\build-a-full-stack-user-bubbly-moth-of-717748c1-49e9-447e-a009-c544ea5d6499.md`
-- Next: M6 UI shell + Live Alerts, M7 other views, M8 demo polish.
+- Next: M8 demo polish (README with architecture + walkthrough script, final verification; `frontend/README.md` is still the scaffold one).
 
 # Commands
 - Train + metrics: `backend\.venv\Scripts\python backend\train.py` (~3s, writes `backend\data\`)
@@ -47,3 +47,12 @@
 - `train.py` adds a new demo dataset each run; only the newest is listed. Old rows stay in `ueba.db`.
 - Live events come from each user's own past login times; picking arbitrary times flags half of them.
 - Metrics are on synthetic data; say so wherever they're shown.
+
+# Frontend
+- One client page (`components/shell/Dashboard.tsx`); views are state, not routes. Shapes in `lib/types.ts`.
+- No cached or sample scores: a failed `/health` poll (5s) replaces the whole UI with the offline screen.
+- A dataset switch remounts the workspace (`key={dataset.id}`); the upload dialog sits outside it so its report survives.
+- Sidebar and pills share one filter. "Normal" = not an anomaly (Low and no badge), so sidebar counts don't sum to All.
+- The stream runs only while Live Alerts is open, so no new events arrive on other views.
+- Engine endpoints must check `bundle` under `engine.lock`: it is None for a moment during a dataset switch.
+- Browser testing writes to `backend\data` (triage, live events, uploads): back it up first and restore after.
