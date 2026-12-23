@@ -155,3 +155,7 @@ Point at the stream, then pause it.
 - No user accounts. The API listens on your own machine only and must not be exposed.
 - **Lock user** and the other triage actions are recorded in this app; no real account changes.
 - Uploaded files stay on your machine.
+
+## License
+
+[MIT](LICENSE)
