@@ -11,7 +11,7 @@
 
 # Status (2026-12-23)
 - Done: M1 setup, M2 data + SQLite, M3 ML core, M4 API + SSE + triage + device memory, M5 CSV upload + retraining + dataset switching. 76 tests pass.
-- **Stopped before the frontend at the user's request; M6-M8 need their go-ahead.**
+- M6 done: UI shell and Live Alerts (build + lint clean, checked in browser). M7 in progress; stop before M8.
 - Plan (approved): `C:\Users\parin\.claude\plans\build-a-full-stack-user-bubbly-moth-of-717748c1-49e9-447e-a009-c544ea5d6499.md`
 - Next: M6 UI shell + Live Alerts, M7 other views, M8 demo polish.
 
