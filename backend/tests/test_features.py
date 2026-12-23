@@ -147,3 +147,10 @@ def test_a_learned_device_is_not_known_before_it_was_learned_or_to_other_users()
     assert memory.knows("u1", "NEW-1", datetime(2026, 10, 6))
     assert not memory.knows("u1", "NEW-1", datetime(2026, 10, 5, 9))
     assert not memory.knows("u2", "NEW-1", datetime(2026, 10, 6))
+
+
+def test_a_very_long_history_keeps_a_bounded_sample_of_login_hours():
+    sessions = history("u1", 9, 1500) + history("u1", 21, 1500)
+    hours = fit_baselines(sessions).for_user("u1").login_hours
+    assert len(hours) <= 500
+    assert (hours == 9).sum() == (hours == 21).sum()

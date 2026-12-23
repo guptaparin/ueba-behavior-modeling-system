@@ -2,16 +2,18 @@
 
 import random
 import threading
+import uuid
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from app import db, model, scenarios
+from app import csv_import, db, model, scenarios
 from app.baselines import duration_hours, ip_prefix
+from app.cities import CITIES
 from app.explain import clock as clock_text, reason_for
 from app.features import previous_sessions, raw_values
-from app.records import RISK_LABELS, Session
+from app.records import RISK_LABELS, Dataset, Session
 
 STATUS = {"escalate": "escalated", "mark_safe": "safe", "lock_user": "locked", "reopen": "new"}
 LIVE_BREACHES = (
@@ -34,6 +36,10 @@ class Entry:
 
 
 class NotFound(Exception):
+    pass
+
+
+class Invalid(Exception):
     pass
 
 
@@ -104,6 +110,50 @@ class Engine:
             entry = Entry(event_id, session, previous, scored)
             self._remember(entry)
             return entry
+
+    # Datasets
+
+    def datasets(self) -> list[dict]:
+        """Uploads, plus the newest demo data (each train.py run adds another)."""
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT id, name, kind, created_at, is_active, "
+                "(SELECT COUNT(*) FROM events WHERE dataset_id = d.id) FROM datasets d "
+                "WHERE kind != 'synthetic' OR id = (SELECT MAX(id) FROM datasets WHERE kind = 'synthetic') "
+                "ORDER BY id").fetchall()
+        return [{"id": i, "name": name, "kind": kind, "created_at": at, "is_active": bool(active),
+                 "events": events} for i, name, kind, at, active, events in rows]
+
+    def activate(self, dataset_id: int) -> None:
+        with self.lock:
+            row = self.conn.execute("SELECT kind FROM datasets WHERE id = ?", (dataset_id,)).fetchone()
+            if row is None:
+                raise NotFound("No such dataset")
+            if not self.model_path(dataset_id, row[0]).exists():
+                raise Invalid("The model for this dataset is missing")
+            with self.conn:
+                self.conn.execute("UPDATE datasets SET is_active = (id = ?)", (dataset_id,))
+            self.load()
+
+    def import_csv(self, name: str, content: bytes) -> dict:
+        """Parse and train first; nothing changes unless both succeed."""
+        parsed = csv_import.parse(content)
+        data = Dataset(parsed.users, parsed.sessions, parsed.sessions[0].login_time.date())
+        bundle, retrained, note = model.adapt(data, model.load(self.data_dir / "model.joblib"))
+        staged = self.data_dir / f"upload-{uuid.uuid4().hex}.tmp"
+        try:
+            model.save(bundle, staged)
+            with self.lock:
+                dataset_id = db.save_dataset(self.conn, name, "upload", parsed.users, parsed.sessions)
+                staged.replace(self.model_path(dataset_id, "upload"))
+                self.load()
+        finally:
+            staged.unlink(missing_ok=True)
+        return {
+            "dataset": self.dataset, "rows_imported": len(parsed.sessions), "rows_skipped": parsed.skipped,
+            "errors": parsed.errors, "unknown_locations": parsed.unknown_locations,
+            "forest_retrained": retrained, "note": note,
+        }
 
     # Feed
 
@@ -286,6 +336,8 @@ class Engine:
             if "hour" in overrides and "travel_gap_hours" not in overrides:
                 params["travel_gap_hours"] = None
             params |= overrides
+            if params["location"] not in CITIES and params["location"] != usual.location:
+                raise Invalid("Unknown city")
             previous = self.by_user[user_id][-1].session
             session = scenarios.build_session(
                 user_id, usual, params, scenarios.login_for(params, self.clock, previous))

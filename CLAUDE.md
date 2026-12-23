@@ -10,11 +10,10 @@
 - ML Approach: Isolation Forest (anomaly detection) + Random Forest (Low/Medium/High risk classification).
 
 # Status (2026-12-23)
-- Done: M1 setup, M2 synthetic data + SQLite, M3 ML core. **Stopped here at the user's request; M4-M8 need their go-ahead.**
+- Done: M1 setup, M2 data + SQLite, M3 ML core, M4 API + SSE + triage + device memory, M5 CSV upload + retraining + dataset switching. 76 tests pass.
+- **Stopped before the frontend at the user's request; M6-M8 need their go-ahead.**
 - Plan (approved): `C:\Users\parin\.claude\plans\build-a-full-stack-user-bubbly-moth-of-717748c1-49e9-447e-a009-c544ea5d6499.md`
-- Next: M4 API, M5 CSV upload, M6 UI shell + Live Alerts, M7 other views, M8 demo polish.
-- M4 done: REST API, SSE live stream, triage, device memory persisted.
-- M3 follow-up done: baselines learn new devices. Stopped again for the user to check the numbers.
+- Next: M6 UI shell + Live Alerts, M7 other views, M8 demo polish.
 
 # Commands
 - Train + metrics: `backend\.venv\Scripts\python backend\train.py` (~3s, writes `backend\data\`)
@@ -29,11 +28,22 @@
 - Days 0-29 baselines, 30-59 train, 60-74 validation, 75+ test.
 - `app/features.py:extract` is the only feature code; live and simulator paths must use it.
 
+# API notes for the frontend (`app/routes.py`)
+- Feed items are flat; `GET /api/events/{id}` adds `comparison`, `explanation`, `history`. `anomaly` already covers the badge.
+- `GET /api/stream` sends one feed item per `data:` line every ~4s while connected; pause = close the EventSource. Uploaded datasets send none.
+- `POST /api/simulator/run` takes `{user_id, preset, params, save}` and returns the resolved `params` for the sliders. Send `travel_gap_hours: null` (or just `hour`) to drop the travel gap.
+- Metrics: check `accuracy_available`; unlabelled uploads have only `reason`. PR-AUC and rates can be null.
+- Rejected upload: 422 with `detail.message` and `detail.errors[{line, error}]`.
+- Backend accepts only hosts 127.0.0.1/localhost, and writes only from origin http://localhost:3000. Open the UI at `localhost:3000`, not `127.0.0.1:3000`.
+
 # Gotchas
 - Injected attacks must take over a routine session slot, otherwise session length / login gap leak the label (test guards this).
-- Baselines are frozen except devices: `DeviceMemory` treats a device as known after 5 sessions scored Low. It uses model verdicts, never labels, so `train` fits twice (first pass supplies verdicts). **M4 must call `bundle.devices.observe(session, suspicious=level != 'Low')` for each live event, in time order** (not for simulator previews), and persist that state.
+- Baselines are frozen except devices: `DeviceMemory` treats a device as known after 5 sessions scored Low. It uses model verdicts, never labels, so training fits twice. Live and saved-simulator events store their verdict (`live_events` table), replayed on load; previews never count.
 - Test-day results: High 68/69 Critical, false alerts 35/1000, badge 12% of normal, 23ms score+explain.
-- `joblib.load` can execute code: only load models this app wrote.
+- `joblib.load` can execute code: only load models this app wrote (uploads are CSV only).
 - Frontend is Next 16 with `cacheComponents` on: read `frontend/node_modules/next/dist/docs/` before writing UI code.
 - The reference image is `ui-reference.png.png` (double extension).
+- All scores are recomputed from the active model on load; none are stored. Uploads save `data/model-<id>.joblib`.
+- `train.py` adds a new demo dataset each run; only the newest is listed. Old rows stay in `ueba.db`.
+- Live events come from each user's own past login times; picking arbitrary times flags half of them.
 - Metrics are on synthetic data; say so wherever they're shown.

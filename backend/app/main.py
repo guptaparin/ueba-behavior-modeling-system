@@ -8,7 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
-from app.engine import Engine, NotFound
+from app.csv_import import CsvError
+from app.engine import Engine, Invalid, NotFound
 from app.live import Hub
 from app.routes import UI_ORIGIN, router
 
@@ -31,6 +32,14 @@ def create_app(data_dir: str | Path = DATA_DIR, tick_seconds: float = 4.0) -> Fa
     @app.exception_handler(NotFound)
     def not_found(request: Request, error: NotFound):
         return JSONResponse({"detail": str(error)}, status_code=404)
+
+    @app.exception_handler(Invalid)
+    def invalid(request: Request, error: Invalid):
+        return JSONResponse({"detail": str(error)}, status_code=422)
+
+    @app.exception_handler(CsvError)
+    def bad_csv(request: Request, error: CsvError):
+        return JSONResponse({"detail": {"message": str(error), "errors": error.errors}}, status_code=422)
 
     app.include_router(router)
     return app

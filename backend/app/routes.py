@@ -2,9 +2,10 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
+from fastapi.responses import PlainTextResponse, StreamingResponse
 
+from app import csv_import
 from app.cities import CITIES
 from app.engine import Engine
 from app.scenarios import PRESETS, RANGES
@@ -95,6 +96,30 @@ def run_simulator(body: SimulatorRun, engine: Engine = Depends(ready)) -> dict:
 @router.get("/metrics")
 def metrics(engine: Engine = Depends(ready)) -> dict:
     return engine.bundle.metrics
+
+
+@router.get("/datasets")
+def datasets(engine: Engine = Depends(ready)) -> list[dict]:
+    return engine.datasets()
+
+
+@router.get("/datasets/template")
+def template() -> PlainTextResponse:
+    return PlainTextResponse(csv_import.TEMPLATE, media_type="text/csv",
+                             headers={"Content-Disposition": 'attachment; filename="ueba-template.csv"'})
+
+
+@router.post("/datasets")
+def upload(file: UploadFile, engine: Engine = Depends(ready)) -> dict:
+    # Only a label for the dataset; never used as a path.
+    name = "".join(c for c in (file.filename or "") if c.isprintable())[-80:] or "upload.csv"
+    return engine.import_csv(name, file.file.read(csv_import.MAX_BYTES + 1))
+
+
+@router.post("/datasets/{dataset_id}/activate")
+def activate(dataset_id: int, engine: Engine = Depends(any_engine)) -> list[dict]:
+    engine.activate(dataset_id)
+    return engine.datasets()
 
 
 @router.get("/stream")

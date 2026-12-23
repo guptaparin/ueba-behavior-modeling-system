@@ -10,7 +10,7 @@ import shap
 from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.metrics import average_precision_score, confusion_matrix, f1_score, precision_recall_fscore_support
 
-from app.baselines import Baselines, DeviceMemory, baselines_for
+from app.baselines import Baselines, DeviceMemory, baselines_for, fit_baselines
 from app.explain import Contribution, Explanation, reason_for
 from app.features import FEATURE_NAMES, extract, feature_rows, raw_values
 from app.records import RISK_LABELS, Dataset, Session
@@ -22,6 +22,8 @@ UNSEEN_PERCENTILE = 0.90
 SEVERITY = {"Low": 0.0, "Medium": 0.5, "High": 1.0}
 # Days since the dataset starts. Days 0-29 build the baselines.
 TRAIN, VALIDATION, TEST = range(30, 60), range(60, 75), range(75, 10_000)
+# An uploaded file must have this many rows of every class before the forest is retrained.
+MIN_PER_CLASS = 30
 
 
 def is_unseen(iso_percentile: float) -> bool:
@@ -126,8 +128,9 @@ def _tune_thresholds(scores, labels) -> tuple[int, int]:
     return max(((m, h) for m in range(25, 51) for h in range(55, 81)), key=quality)
 
 
-def _evaluate(forest, iso, iso_sorted, thresholds, X, labels, scenarios, days, seed) -> dict:
-    train, held_out = np.isin(days, TRAIN), np.isin(days, TEST)
+def _evaluate(forest, iso, iso_sorted, thresholds, X, labels, scenarios, masks, seed) -> dict:
+    """`scenarios` is None when attack types are unknown (uploads)."""
+    train, validation, held_out = masks
     rf_risk, percentile = _components(forest, iso, iso_sorted, X)
     scores = np.round(RF_WEIGHT * rf_risk + ISO_WEIGHT * percentile)
     predicted = np.array([level_for(s, thresholds) for s in scores])
@@ -137,9 +140,9 @@ def _evaluate(forest, iso, iso_sorted, thresholds, X, labels, scenarios, days, s
     normal = truth == "Low"
 
     # Retrain without one attack type at a time: can unfamiliar attacks still surface?
-    unseen_split = np.isin(days, VALIDATION) | held_out
+    unseen_split = validation | held_out
     left_out = {}
-    for attack in sorted(set(scenarios[labels == "High"])):
+    for attack in sorted(set(scenarios[labels == "High"])) if scenarios is not None else []:
         keep = train & (scenarios != attack)
         reduced = _fit_forest(X[keep], labels[keep], seed)
         rows = unseen_split & (scenarios == attack)
@@ -154,26 +157,38 @@ def _evaluate(forest, iso, iso_sorted, thresholds, X, labels, scenarios, days, s
 
     return {
         "data": "synthetic",
+        "accuracy_available": True,
         "test_sessions": int(held_out.sum()),
         "per_class": {
             label: {"precision": float(p), "recall": float(r), "f1": float(f), "support": int(n)}
             for label, p, r, f, n in zip(RISK_LABELS, precision, recall, f1, support)
         },
         "confusion_matrix": confusion_matrix(truth, guess, labels=RISK_LABELS).tolist(),
-        "pr_auc_high": float(average_precision_score(truth == "High", scores[held_out])),
-        "false_alerts_per_1000": float(1000 * np.mean(guess[normal] != "Low")),
-        "unseen_badge_rate_normal": float(np.mean(percentile[held_out][normal] >= UNSEEN_PERCENTILE)),
+        # None when the test rows hold no High, or no normal, sessions to measure against.
+        "pr_auc_high": float(average_precision_score(truth == "High", scores[held_out]))
+        if (truth == "High").any() else None,
+        "false_alerts_per_1000": float(1000 * np.mean(guess[normal] != "Low")) if normal.any() else None,
+        "unseen_badge_rate_normal": float(np.mean(percentile[held_out][normal] >= UNSEEN_PERCENTILE))
+        if normal.any() else None,
         "leave_one_attack_out": left_out,
         "feature_importance": dict(zip(FEATURE_NAMES, map(float, forest.feature_importances_))),
         "thresholds": {"medium": thresholds[0], "high": thresholds[1]},
     }
 
 
-def _fit(X, labels, days, seed: int):
-    training, validation = np.isin(days, TRAIN), np.isin(days, VALIDATION)
-    normal = X[training & (labels == "Low")]
+def _fit_iso(normal: np.ndarray, seed: int):
     iso = IsolationForest(n_estimators=100, random_state=seed).fit(normal)
-    iso_sorted = np.sort(_anomaly(iso, normal))
+    return iso, np.sort(_anomaly(iso, normal))
+
+
+def _background(X, rows: np.ndarray, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    candidates = np.flatnonzero(rows)
+    return X[rng.choice(candidates, size=min(100, len(candidates)), replace=False)]
+
+
+def _fit(X, labels, training, validation, seed: int):
+    iso, iso_sorted = _fit_iso(X[training & (labels == "Low")], seed)
     forest = _fit_forest(X[training], labels[training], seed)
     rf_risk, percentile = _components(forest, iso, iso_sorted, X[validation])
     thresholds = _tune_thresholds(np.round(RF_WEIGHT * rf_risk + ISO_WEIGHT * percentile), labels[validation])
@@ -197,18 +212,80 @@ def train(dataset: Dataset, seed: int = 42) -> ModelBundle:
     scenarios = np.array([s.scenario for s in dataset.sessions])
     days = np.array([(s.login_time.date() - dataset.start_date).days for s in dataset.sessions])
 
+    masks = tuple(np.isin(days, period) for period in (TRAIN, VALIDATION, TEST))
+    return _train_forest(dataset.sessions, baselines, labels, scenarios, masks, seed)
+
+
+def _train_forest(sessions, baselines, labels, scenarios, masks, seed: int) -> ModelBundle:
+    training, validation, _ = masks
     # Which devices count as known depends on a verdict, so fit once without
     # learning, replay history with that verdict, then fit the served models.
-    frozen = feature_rows(dataset.sessions, baselines)
-    devices = _learn_devices(dataset.sessions, frozen, _fit(frozen, labels, days, seed))
-    X = feature_rows(dataset.sessions, baselines, devices)
-    forest, iso, iso_sorted, thresholds = _fit(X, labels, days, seed)
+    frozen = feature_rows(sessions, baselines)
+    devices = _learn_devices(sessions, frozen, _fit(frozen, labels, training, validation, seed))
+    X = feature_rows(sessions, baselines, devices)
+    forest, iso, iso_sorted, thresholds = _fit(X, labels, training, validation, seed)
 
-    training = np.isin(days, TRAIN)
-    rng = np.random.default_rng(seed)
-    background = X[rng.choice(np.flatnonzero(training), size=min(100, int(training.sum())), replace=False)]
-    metrics = _evaluate(forest, iso, iso_sorted, thresholds, X, labels, scenarios, days, seed)
+    background = _background(X, training, seed)
+    metrics = _evaluate(forest, iso, iso_sorted, thresholds, X, labels, scenarios, masks, seed)
     return ModelBundle(baselines, forest, iso, iso_sorted, background, devices, thresholds, metrics)
+
+
+def _upload_split(sessions, labels, later: np.ndarray):
+    """Labelled rows after the baseline half, split 60/20/20 in time order."""
+    if any((labels == label).sum() < MIN_PER_CLASS for label in RISK_LABELS):
+        return None
+    rows = np.flatnonzero(later & (labels != ""))
+    masks = []
+    for part in np.split(rows, [int(0.6 * len(rows)), int(0.8 * len(rows))]):
+        mask = np.zeros(len(sessions), dtype=bool)
+        mask[part] = True
+        masks.append(mask)
+    enough = all((labels[masks[0]] == label).sum() >= 2 for label in RISK_LABELS)
+    return tuple(masks) if enough and masks[1].any() and masks[2].any() else None
+
+
+def adapt(dataset: Dataset, base: ModelBundle, seed: int = 42) -> tuple[ModelBundle, bool, str]:
+    """A model for an uploaded dataset: (bundle, was the forest retrained, explanation).
+
+    Baselines and the Isolation Forest always come from the upload. The Random
+    Forest is retrained only if the upload has enough labels; otherwise the
+    synthetic-trained one in `base` is kept.
+    """
+    sessions = dataset.sessions
+    by_user: dict[str, list[int]] = {}
+    for i, s in enumerate(sessions):
+        by_user.setdefault(s.user_id, []).append(i)
+    early = sorted(i for own in by_user.values() for i in own[:max(1, len(own) // 2)])
+    baselines = fit_baselines([sessions[i] for i in early])
+    labels = np.array([s.risk_label or "" for s in sessions])
+    later = np.ones(len(sessions), dtype=bool)
+    later[early] = False
+
+    masks = _upload_split(sessions, labels, later)
+    if masks:
+        bundle = _train_forest(sessions, baselines, labels, None, masks, seed)
+        bundle.metrics["data"] = "upload"
+        return bundle, True, "Random Forest retrained on this file's labels."
+
+    reason = (f"Retraining needs at least {MIN_PER_CLASS} rows each of Low, Medium and High "
+              "after labelling, spread over time.")
+    normal = labels == "Low"
+    if normal.sum() < MIN_PER_CLASS:  # unlabelled: assume most activity is normal
+        normal = np.ones(len(sessions), dtype=bool)
+    frozen = feature_rows(sessions, baselines)
+    iso, iso_sorted = _fit_iso(frozen[normal], seed)
+    devices = _learn_devices(sessions, frozen, (base.forest, iso, iso_sorted, base.thresholds))
+    iso, iso_sorted = _fit_iso(feature_rows(sessions, baselines, devices)[normal], seed)
+    metrics = {
+        "data": "upload",
+        "accuracy_available": False,
+        "reason": "Accuracy can't be measured for this file. " + reason,
+        "sessions": len(sessions),
+        "thresholds": {"medium": base.thresholds[0], "high": base.thresholds[1]},
+    }
+    bundle = ModelBundle(baselines, base.forest, iso, iso_sorted, base.background, devices,
+                         base.thresholds, metrics)
+    return bundle, False, f"Kept the demo Random Forest. {reason}"
 
 
 def save(bundle: ModelBundle, path: str | Path) -> None:

@@ -10,6 +10,8 @@ from app.generator import BASELINE_DAYS
 from app.records import Dataset, Session
 
 MIN_SESSIONS = 10
+# Every scored session is compared with these, so a huge upload must not make them huge.
+MAX_LOGIN_HOURS = 500
 TRUST_AFTER = 5
 
 
@@ -100,6 +102,13 @@ def _login_window(hours: np.ndarray) -> tuple[float, float]:
     return float((centre + low) % 24), float((centre + high) % 24)
 
 
+def _sample(hours: np.ndarray) -> np.ndarray:
+    """An evenly spread subset that keeps the shape of the distribution."""
+    if len(hours) <= MAX_LOGIN_HOURS:
+        return hours
+    return np.sort(hours)[np.linspace(0, len(hours) - 1, MAX_LOGIN_HOURS).astype(int)]
+
+
 def _baseline(sessions: list[Session]) -> UserBaseline:
     hours = np.array([login_hour(s) for s in sessions])
     low, high = _login_window(hours)
@@ -107,7 +116,7 @@ def _baseline(sessions: list[Session]) -> UserBaseline:
     return UserBaseline(
         session_count=len(sessions),
         limited_history=len(sessions) < MIN_SESSIONS,
-        login_hours=hours,
+        login_hours=_sample(hours),
         login_from=low,
         login_to=high,
         duration=_spread([duration_hours(s) for s in sessions], 0.5),

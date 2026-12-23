@@ -2,9 +2,8 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.cities import CITIES
 from app.scenarios import PRESETS, RANGES
 
 
@@ -23,17 +22,10 @@ class Tuning(BaseModel):
     data_mb: float | None = _within("data_mb")
     sensitive_files: int | None = _within("sensitive_files")
     travel_gap_hours: float | None = _within("travel_gap_hours")
-    location: str | None = None
+    location: str | None = Field(None, min_length=1, max_length=100)
     device: Literal["usual", "new"] | None = None
     device_name: str | None = Field(None, min_length=1, max_length=40)
     ip: Literal["usual", "new"] | None = None
-
-    @field_validator("location")
-    @classmethod
-    def known_city(cls, value):
-        if value is not None and value not in CITIES:
-            raise ValueError("unknown city")
-        return value
 
     def overrides(self) -> dict:
         """What the caller set. Only the travel gap may be cleared with null."""
