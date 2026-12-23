@@ -1,16 +1,39 @@
-from fastapi import FastAPI
+"""FastAPI application."""
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
 
-app = FastAPI(title="UEBA API")
+from app.engine import Engine, NotFound
+from app.live import Hub
+from app.routes import UI_ORIGIN, router
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+DATA_DIR = Path(__file__).parent.parent / "data"
 
 
-@app.get("/api/health")
-def health() -> dict:
-    return {"status": "ok"}
+def create_app(data_dir: str | Path = DATA_DIR, tick_seconds: float = 4.0) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.engine = Engine(data_dir)
+        app.state.hub = Hub(app.state.engine, tick_seconds)
+        yield
+        app.state.engine.close()
+
+    app = FastAPI(title="UEBA API", lifespan=lifespan)
+    app.add_middleware(CORSMiddleware, allow_origins=[UI_ORIGIN], allow_methods=["*"], allow_headers=["*"])
+    # Stops another website reaching this local server by pointing its own domain at it.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+    @app.exception_handler(NotFound)
+    def not_found(request: Request, error: NotFound):
+        return JSONResponse({"detail": str(error)}, status_code=404)
+
+    app.include_router(router)
+    return app
+
+
+app = create_app()

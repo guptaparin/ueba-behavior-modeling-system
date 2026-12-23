@@ -24,6 +24,11 @@ CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY, dataset_id INTEGER NOT NULL, {", ".join(_COLUMNS)}
 );
 CREATE INDEX IF NOT EXISTS events_by_time ON events (dataset_id, login_time);
+-- Events added while the app runs, with the verdict given at the time (replayed into device memory).
+CREATE TABLE IF NOT EXISTS live_events (event_id INTEGER PRIMARY KEY, suspicious INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS triage_log (
+    id INTEGER PRIMARY KEY, event_id INTEGER NOT NULL, action TEXT NOT NULL, at TEXT NOT NULL
+);
 """
 
 
@@ -46,13 +51,19 @@ def save_dataset(conn, name: str, kind: str, users: list[User], sessions: list[S
             "INSERT INTO users VALUES (?, ?, ?, ?, ?)",
             [(dataset_id, u.user_id, u.role, u.home_city, json.dumps(u.devices)) for u in users],
         )
-        placeholders = ", ".join("?" * (len(_COLUMNS) + 1))
-        conn.executemany(
-            f"INSERT INTO events (dataset_id, {', '.join(_COLUMNS)}) VALUES ({placeholders})",
-            [(dataset_id, *(v.isoformat() if isinstance(v, (date, datetime)) else v for v in astuple(s)))
-             for s in sessions],
-        )
+        _insert_events(conn, dataset_id, sessions)
     return dataset_id
+
+
+def _insert_events(conn, dataset_id: int, sessions: list[Session]) -> int:
+    """Insert sessions; returns the last new id."""
+    sql = (f"INSERT INTO events (dataset_id, {', '.join(_COLUMNS)}) "
+           f"VALUES ({', '.join('?' * (len(_COLUMNS) + 1))})")
+    last = 0
+    for s in sessions:
+        values = (v.isoformat() if isinstance(v, (date, datetime)) else v for v in astuple(s))
+        last = conn.execute(sql, (dataset_id, *values)).lastrowid
+    return last
 
 
 def active_dataset_id(conn) -> int | None:
@@ -67,15 +78,43 @@ def load_users(conn, dataset_id: int) -> list[User]:
     return [User(uid, role, city, tuple(json.loads(devices))) for uid, role, city, devices in rows]
 
 
-def load_sessions(conn, dataset_id: int) -> list[Session]:
+def load_events(conn, dataset_id: int) -> list[tuple[int, Session, bool | None]]:
+    """(id, session, suspicious) in arrival order; suspicious is None for imported history."""
     rows = conn.execute(
-        f"SELECT {', '.join(_COLUMNS)} FROM events WHERE dataset_id = ? ORDER BY login_time, user_id, id",
+        f"SELECT e.id, l.suspicious, {', '.join(f'e.{c}' for c in _COLUMNS)} FROM events e "
+        "LEFT JOIN live_events l ON l.event_id = e.id WHERE e.dataset_id = ? ORDER BY e.id",
         (dataset_id,),
     )
-    sessions = []
-    for row in rows:
+    events = []
+    for event_id, suspicious, *row in rows:
         values = dict(zip(_COLUMNS, row))
         values["login_time"] = datetime.fromisoformat(values["login_time"])
         values["logout_time"] = datetime.fromisoformat(values["logout_time"])
-        sessions.append(Session(**values))
-    return sessions
+        events.append((event_id, Session(**values), None if suspicious is None else bool(suspicious)))
+    return events
+
+
+def load_sessions(conn, dataset_id: int) -> list[Session]:
+    sessions = [session for _, session, _ in load_events(conn, dataset_id)]
+    return sorted(sessions, key=lambda s: (s.login_time, s.user_id))
+
+
+def add_live_event(conn, dataset_id: int, session: Session, suspicious: bool) -> int:
+    with conn:
+        event_id = _insert_events(conn, dataset_id, [session])
+        conn.execute("INSERT INTO live_events VALUES (?, ?)", (event_id, int(suspicious)))
+    return event_id
+
+
+def add_triage(conn, event_id: int, action: str) -> dict:
+    at = datetime.now().isoformat(timespec="seconds")
+    with conn:
+        conn.execute("INSERT INTO triage_log (event_id, action, at) VALUES (?, ?, ?)", (event_id, action, at))
+    return {"action": action, "at": at}
+
+
+def load_triage(conn) -> dict[int, list[dict]]:
+    history: dict[int, list[dict]] = {}
+    for event_id, action, at in conn.execute("SELECT event_id, action, at FROM triage_log ORDER BY id"):
+        history.setdefault(event_id, []).append({"action": action, "at": at})
+    return history

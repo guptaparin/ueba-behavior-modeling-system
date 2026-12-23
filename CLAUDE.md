@@ -13,6 +13,7 @@
 - Done: M1 setup, M2 synthetic data + SQLite, M3 ML core. **Stopped here at the user's request; M4-M8 need their go-ahead.**
 - Plan (approved): `C:\Users\parin\.claude\plans\build-a-full-stack-user-bubbly-moth-of-717748c1-49e9-447e-a009-c544ea5d6499.md`
 - Next: M4 API, M5 CSV upload, M6 UI shell + Live Alerts, M7 other views, M8 demo polish.
+- M4 done: REST API, SSE live stream, triage, device memory persisted.
 - M3 follow-up done: baselines learn new devices. Stopped again for the user to check the numbers.
 
 # Commands

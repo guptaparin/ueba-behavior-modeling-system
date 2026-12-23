@@ -79,12 +79,18 @@ class ModelBundle:
         return {k: v for k, v in self.__dict__.items() if k != "explainer"}
 
     def score(self, session: Session, previous: Session | None) -> Scored:
-        x = extract(session, self.baselines.for_user(session.user_id), previous, self.devices)
-        rf_risk, percentile = _components(self.forest, self.iso, self.iso_sorted, x.reshape(1, -1))
-        raw = float(RF_WEIGHT * rf_risk[0] + ISO_WEIGHT * percentile[0])
-        score = int(round(raw))
-        return Scored(score, raw, level_for(score, self.thresholds), float(rf_risk[0]),
-                      float(percentile[0]), is_unseen(float(percentile[0])), x)
+        return self.score_many([session], [previous])[0]
+
+    def score_many(self, sessions: list[Session], previous: list[Session | None]) -> list[Scored]:
+        X = np.vstack([extract(s, self.baselines.for_user(s.user_id), p, self.devices)
+                       for s, p in zip(sessions, previous)])
+        rf_risk, percentile = _components(self.forest, self.iso, self.iso_sorted, X)
+        results = []
+        for x, risk, pct in zip(X, map(float, rf_risk), map(float, percentile)):
+            raw = RF_WEIGHT * risk + ISO_WEIGHT * pct
+            score = int(round(raw))
+            results.append(Scored(score, raw, level_for(score, self.thresholds), risk, pct, is_unseen(pct), x))
+        return results
 
     def explain(self, session: Session, previous: Session | None) -> Explanation:
         baseline = self.baselines.for_user(session.user_id)
